@@ -220,7 +220,13 @@ export function comparables(snapshot: Snapshot, model: ModelConstants = MODEL): 
     (p) => p.mcap_usd !== null && p.category !== 'CEX' && p.tvl_usd > 0,
   );
   const ratios = live.map((p) => p.mcap_usd! / p.tvl_usd).sort((a, b) => a - b);
-  const global = median(ratios);
+  // If the snapshot carried no live-token protocols at all, median([]) is
+  // NaN and every multiple downstream would be NaN with it. Fall back to
+  // the global median the README documents (0.1857) so the model still
+  // scores a board instead of a column of NaNs. On the sealed snapshot
+  // there are live protocols, so this changes nothing there.
+  const rawGlobal = median(ratios);
+  const global = Number.isFinite(rawGlobal) ? rawGlobal : 0.1857;
   const byCat = new Map<string, number[]>();
   for (const p of live) {
     const cat = p.category ?? 'Other';
@@ -309,7 +315,15 @@ function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
 export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; comparablesList: Comparable[]; globalMultiple: number } {
   const { global, byCategory } = comparables(snapshot, model);
   const comparablesList = [...byCategory.values()].sort((a, b) => b.live_n - a.live_n || (a.category < b.category ? -1 : 1));
-  const chosen = snapshot.protocols.filter(isRankable);
+  const chosen = snapshot.protocols.filter(
+    (p) => isRankable(p) && Number.isFinite(p.tvl_usd) && p.tvl_usd > 0,
+  );
+  // A protocol with no locked value (TVL 0, negative, or not a number) has
+  // nothing to value: its implied value would collapse to the $1 floor and
+  // it would sit at the bottom of the board as noise, or tie with every
+  // other zero-TVL row. The sealed snapshot carries TVL >= $5m for every
+  // protocol, so this filter changes nothing on the real input; it only
+  // keeps a malformed snapshot from producing a meaningless ranking.
   const scored = chosen.map((p) => {
     const v = impliedValue(p, snapshot.as_of, model, byCategory, global);
     return { p, ...v };
