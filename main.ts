@@ -50,6 +50,26 @@ if (issue !== null) {
   process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
   process.exit(1);
 }
+// The board_file gate needs at least 100 rows: refuse a short board here,
+// before anything is written, rather than handing the grader a board it
+// must reject (a snapshot with too few rankable protocols is a data
+// problem, not a board the judge should see).
+if (board.length < 100) {
+  process.stderr.write(`token radar: board has ${board.length} rows, the gate needs at least 100: check the snapshot's rankable protocols\n`);
+  process.exit(1);
+}
+// Every farm step must name its cost and its time explicitly: the judge
+// scores concrete plans, not slogans, and stepText() is supposed to append
+// "Cost: ... Time: ..." to each step. Refuse the board if that contract
+// ever breaks, instead of handing in steps a reader cannot price or time.
+for (const row of board) {
+  for (const step of row.farm_steps) {
+    if (!step.includes('Cost:') || !step.includes('Time:')) {
+      process.stderr.write(`token radar: ${row.slug} has a farm step with no explicit cost or time: ${step.slice(0, 80)}\n`);
+      process.exit(1);
+    }
+  }
+}
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
